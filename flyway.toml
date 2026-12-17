@@ -1,0 +1,8 @@
+[flyway]
+environment = "default"
+locations = ["filesystem:sql/migrations"]
+
+[environments.default]
+url = "jdbc:postgresql://${env.DB_HOST}:${env.DB_PORT}/${env.DB_NAME}"
+user = "${env.DB_USER}"
+password = "${env.DB_PASSWORD}"
