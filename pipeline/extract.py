@@ -1,6 +1,6 @@
 import logging
 import time
-from datetime import date, timedelta
+from typing import NamedTuple
 
 import psycopg
 import requests
@@ -11,10 +11,14 @@ from pipeline import config
 logger = logging.getLogger(__name__)
 
 
-def get_cities(conn):
-    return conn.execute(
-        "SELECT city_id, name, latitude, longitude FROM staging.cities ORDER BY name"
-    ).fetchall()
+class Job(NamedTuple):
+    city_id: object
+    name: str
+    latitude: float
+    longitude: float
+    source: str
+    start_date: object
+    end_date: object
 
 
 def fetch_json(url, params):
@@ -60,37 +64,32 @@ def air_quality_params(latitude, longitude, start_date, end_date):
     }
 
 
+def build_request(job):
+    if job.source == "weather":
+        return config.WEATHER_API_URL, weather_params(job.latitude, job.longitude, job.start_date, job.end_date)
+    return config.AIR_QUALITY_API_URL, air_quality_params(job.latitude, job.longitude, job.start_date, job.end_date)
+
+
 def save_response(conn, source, city_id, params, payload):
-    conn.execute(
-        "INSERT INTO raw.api_responses (source, city_id, params, payload) VALUES (%s, %s, %s, %s)",
+    return conn.execute(
+        """
+        INSERT INTO raw.api_responses (source, city_id, params, payload)
+        VALUES (%s, %s, %s, %s)
+        RETURNING response_id
+        """,
         (source, city_id, Jsonb(params), Jsonb(payload)),
-    )
+    ).fetchone()[0]
 
 
-def extract(start_date, end_date):
-    saved = 0
+def extract(jobs):
+    response_ids = []
     with psycopg.connect(**config.DB_SETTINGS) as conn:
-        cities = get_cities(conn)
-        logger.info("Extracting %s to %s for %d cities", start_date, end_date, len(cities))
+        for job in jobs:
+            url, params = build_request(job)
+            payload = fetch_json(url, params)
+            response_ids.append(save_response(conn, job.source, job.city_id, params, payload))
+            conn.commit()
+            logger.info("Saved %s for %s (%s to %s)", job.source, job.name, job.start_date, job.end_date)
 
-        for city_id, name, latitude, longitude in cities:
-            requests_to_make = [
-                ("weather", config.WEATHER_API_URL, weather_params(latitude, longitude, start_date, end_date)),
-                ("air", config.AIR_QUALITY_API_URL, air_quality_params(latitude, longitude, start_date, end_date)),
-            ]
-            for source, url, params in requests_to_make:
-                payload = fetch_json(url, params)
-                save_response(conn, source, city_id, params, payload)
-                conn.commit()
-                saved += 1
-                logger.info("Saved %s for %s", source, name)
-
-    logger.info("Done: %d responses saved", saved)
-    return saved
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    end = date.today() - timedelta(days=7)
-    start = end - timedelta(days=6)
-    extract(start, end)
+    logger.info("Done: %d responses saved", len(response_ids))
+    return response_ids

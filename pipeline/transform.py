@@ -34,6 +34,13 @@ def load_latest_responses(conn):
     ).fetchall()
 
 
+def load_responses(conn, response_ids):
+    return conn.execute(
+        "SELECT city_id, source, payload FROM raw.api_responses WHERE response_id = ANY(%s)",
+        (response_ids,),
+    ).fetchall()
+
+
 def transform_weather(city_id, payload):
     df = pd.DataFrame(payload["daily"]).rename(columns=WEATHER_COLUMNS)
     df["date"] = pd.to_datetime(df["date"]).dt.date
@@ -56,8 +63,11 @@ def transform_air(city_id, payload):
     return df[["city_id", "date", *AIR_VALUE_COLUMNS]]
 
 
-def transform(conn):
-    responses = load_latest_responses(conn)
+def transform(conn, response_ids=None):
+    if response_ids is None:
+        responses = load_latest_responses(conn)
+    else:
+        responses = load_responses(conn, response_ids)
     if not responses:
         raise RuntimeError("No raw responses found in raw.api_responses")
 
