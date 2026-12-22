@@ -1,4 +1,5 @@
 import os
+from datetime import date
 
 from dotenv import load_dotenv
 
@@ -31,6 +32,9 @@ WEATHER_DAILY_VARIABLES = [
 ]
 AIR_QUALITY_HOURLY_VARIABLES = ["pm2_5", "pm10"]
 TIMEZONE = "Africa/Kigali"
+
+BACKFILL_START_DATE = date(2025, 1, 1)
+OVERLAP_DAYS = 7
 
 REQUEST_TIMEOUT_SECONDS = 30
 MAX_RETRIES = 3
